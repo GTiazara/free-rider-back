@@ -17,8 +17,12 @@ services:
       CORS_ORIGIN: "${CORS_ORIGIN:?Renseigner l'origine HTTPS exacte du frontend}"
       GEOCODING_PROVIDER: "${GEOCODING_PROVIDER:-photon}"
       GEOCODING_BASE_URL: "${GEOCODING_BASE_URL:-https://photon.komoot.io}"
-      GEOCODING_USER_AGENT: "${GEOCODING_USER_AGENT:-LogPoseMap/0.1.0 (https://logposemap.skippylab.com)}"
+      GEOCODING_USER_AGENT: "${GEOCODING_USER_AGENT:-LogPoseMap/0.2.0 (https://logposemap.skippylab.com)}"
       GEOCODING_TIMEOUT_MS: "${GEOCODING_TIMEOUT_MS:-5000}"
+      ROUTING_PROVIDER: "${ROUTING_PROVIDER:-valhalla}"
+      ROUTING_BASE_URL: "${ROUTING_BASE_URL:-https://valhalla1.openstreetmap.de}"
+      ROUTING_USER_AGENT: "${ROUTING_USER_AGENT:-LogPoseMap/0.2.0 (https://logposemap.skippylab.com)}"
+      ROUTING_TIMEOUT_MS: "${ROUTING_TIMEOUT_MS:-8000}"
     networks:
       - default
       - proxy

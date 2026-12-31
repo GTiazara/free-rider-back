@@ -1,17 +1,54 @@
 import 'reflect-metadata';
-import { BadGatewayException, GatewayTimeoutException, type INestApplication } from '@nestjs/common';
+import {
+  BadGatewayException,
+  GatewayTimeoutException,
+  UnprocessableEntityException,
+  type INestApplication,
+} from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { SafeExceptionFilter } from '../src/common/filters/safe-exception.filter';
 import { createValidationPipe } from '../src/common/pipes/validation-pipe.factory';
 import { GEOCODING_PROVIDER, type GeocodingProvider } from '../src/geocoding/geocoding.types';
+import {
+  ROUTING_BAD_GATEWAY_MESSAGE,
+  ROUTING_NO_ROUTE_MESSAGE,
+  ROUTING_TIMEOUT_MESSAGE,
+} from '../src/routing/adapters/valhalla-routing.adapter';
+import { ROUTING_PROVIDER, type RouteOption, type RoutingProvider } from '../src/routing/routing.types';
 
 describe('API LogPoseMap (e2e)', () => {
   let app: INestApplication;
   const mockProvider: jest.Mocked<GeocodingProvider> = {
     name: 'photon',
     search: jest.fn(),
+  };
+  const mockRoutingProvider: jest.Mocked<RoutingProvider> = {
+    name: 'valhalla',
+    route: jest.fn(),
+  };
+
+  const primaryRoute: RouteOption = {
+    id: 'primary',
+    profile: 'car',
+    distanceMeters: 17407,
+    durationSeconds: 1565,
+    geometry: [
+      { lat: 45.7578, lon: 4.832 },
+      { lat: 45.7719, lon: 4.8902 },
+    ],
+  };
+
+  const alternateRoute: RouteOption = {
+    id: 'alternate-1',
+    profile: 'car',
+    distanceMeters: 10566,
+    durationSeconds: 1549,
+    geometry: [
+      { lat: 45.7578, lon: 4.832 },
+      { lat: 45.765, lon: 4.86 },
+    ],
   };
 
   beforeAll(async () => {
@@ -20,6 +57,8 @@ describe('API LogPoseMap (e2e)', () => {
     })
       .overrideProvider(GEOCODING_PROVIDER)
       .useValue(mockProvider)
+      .overrideProvider(ROUTING_PROVIDER)
+      .useValue(mockRoutingProvider)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -37,12 +76,14 @@ describe('API LogPoseMap (e2e)', () => {
     await app.close();
   });
 
-  it('GET /health renvoie 200 avec le statut et la version', async () => {
+  it('GET /health renvoie 200 avec le statut, la version et les fournisseurs', async () => {
     const res = await request(app.getHttpServer()).get('/health').expect(200);
-    expect(res.body).toMatchObject({
+    expect(res.body).toEqual({
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.1.0',
+      version: '0.2.0',
+      geocodingProvider: 'photon',
+      routingProvider: 'valhalla',
     });
   });
 
@@ -148,6 +189,147 @@ describe('API LogPoseMap (e2e)', () => {
     });
     expect(JSON.stringify(res.body)).not.toContain('INTERNAL_SECRET_TRACE');
     consoleErr.mockRestore();
+  });
+
+  it('GET /routing/route renvoie 200 avec les itinéraires normalisés et transmet la requête', async () => {
+    mockRoutingProvider.route.mockResolvedValue([primaryRoute, alternateRoute]);
+
+    const res = await request(app.getHttpServer())
+      .get(
+        '/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&profile=car&alternatives=2',
+      )
+      .expect(200);
+
+    expect(res.body).toEqual({ routes: [primaryRoute, alternateRoute] });
+    expect(mockRoutingProvider.route).toHaveBeenCalledWith({
+      from: { lat: 45.7578, lon: 4.832 },
+      to: { lat: 45.7719, lon: 4.8902 },
+      profile: 'car',
+      alternatives: 2,
+      avoidHighways: false,
+      avoidTolls: false,
+      avoidFerries: false,
+    });
+  });
+
+  it('GET /routing/route applique profile=car et alternatives=2 par défaut', async () => {
+    mockRoutingProvider.route.mockResolvedValue([primaryRoute]);
+
+    const res = await request(app.getHttpServer())
+      .get('/routing/route?fromLat=48.8566&fromLon=2.3522&toLat=45.764&toLon=4.8357')
+      .expect(200);
+
+    expect(res.body).toEqual({ routes: [primaryRoute] });
+    expect(mockRoutingProvider.route).toHaveBeenCalledWith({
+      from: { lat: 48.8566, lon: 2.3522 },
+      to: { lat: 45.764, lon: 4.8357 },
+      profile: 'car',
+      alternatives: 2,
+      avoidHighways: false,
+      avoidTolls: false,
+      avoidFerries: false,
+    });
+  });
+
+  it('GET /routing/route transmet les options d’évitement booléennes', async () => {
+    mockRoutingProvider.route.mockResolvedValue([primaryRoute]);
+
+    await request(app.getHttpServer())
+      .get(
+        '/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&avoidHighways=true&avoidTolls=FALSE&avoidFerries=true',
+      )
+      .expect(200);
+
+    expect(mockRoutingProvider.route).toHaveBeenCalledWith(
+      expect.objectContaining({
+        avoidHighways: true,
+        avoidTolls: false,
+        avoidFerries: true,
+      }),
+    );
+  });
+
+  it('GET /routing/route respecte un profil et une borne alternatives=0', async () => {
+    const bicycleRoute: RouteOption = { ...primaryRoute, profile: 'bicycle' };
+    mockRoutingProvider.route.mockResolvedValue([bicycleRoute]);
+
+    const res = await request(app.getHttpServer())
+      .get(
+        '/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&profile=Bicycle&alternatives=0',
+      )
+      .expect(200);
+
+    expect(res.body.routes[0].profile).toBe('bicycle');
+    expect(mockRoutingProvider.route).toHaveBeenCalledWith(
+      expect.objectContaining({ profile: 'bicycle', alternatives: 0 }),
+    );
+  });
+
+  it('GET /routing/route renvoie 400 pour des paramètres absents ou invalides sans appeler le fournisseur', async () => {
+    const invalidQueries = [
+      '/routing/route',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77',
+      '/routing/route?fromLat=&fromLon=4.83&toLat=45.77&toLon=4.89',
+      '/routing/route?fromLat=91&fromLon=4.83&toLat=45.77&toLon=4.89',
+      '/routing/route?fromLat=45.75&fromLon=181&toLat=45.77&toLon=4.89',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=-91&toLon=4.89',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=abc',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&profile=truck',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&alternatives=3',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&alternatives=-1',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&alternatives=1.5',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&alternatives=',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidHighways=',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidHighways=1',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidTolls=0',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidFerries=abc',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidFerries=yes',
+    ];
+
+    for (const query of invalidQueries) {
+      const res = await request(app.getHttpServer()).get(query).expect(400);
+      expect(res.body.statusCode).toBe(400);
+    }
+    expect(mockRoutingProvider.route).not.toHaveBeenCalled();
+  });
+
+  it('GET /routing/route renvoie 422 sans trace interne si aucun itinéraire n’est trouvé', async () => {
+    mockRoutingProvider.route.mockRejectedValue(
+      new UnprocessableEntityException(ROUTING_NO_ROUTE_MESSAGE),
+    );
+
+    const res = await request(app.getHttpServer())
+      .get('/routing/route?fromLat=0&fromLon=-140&toLat=45.77&toLon=4.89')
+      .expect(422);
+
+    expect(res.body).toEqual({ statusCode: 422, message: ROUTING_NO_ROUTE_MESSAGE });
+    expect(JSON.stringify(res.body)).not.toContain('error_code');
+    expect(res.body.stack).toBeUndefined();
+  });
+
+  it('GET /routing/route renvoie 502 sans fuite technique si le fournisseur échoue', async () => {
+    mockRoutingProvider.route.mockRejectedValue(
+      new BadGatewayException(ROUTING_BAD_GATEWAY_MESSAGE),
+    );
+
+    const res = await request(app.getHttpServer())
+      .get('/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89')
+      .expect(502);
+
+    expect(res.body).toEqual({ statusCode: 502, message: ROUTING_BAD_GATEWAY_MESSAGE });
+    expect(res.body.stack).toBeUndefined();
+  });
+
+  it('GET /routing/route renvoie 504 si le fournisseur expire', async () => {
+    mockRoutingProvider.route.mockRejectedValue(
+      new GatewayTimeoutException(ROUTING_TIMEOUT_MESSAGE),
+    );
+
+    const res = await request(app.getHttpServer())
+      .get('/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89')
+      .expect(504);
+
+    expect(res.body).toEqual({ statusCode: 504, message: ROUTING_TIMEOUT_MESSAGE });
   });
 
   it('renvoie 404 sans trace technique sur route inexistante', async () => {

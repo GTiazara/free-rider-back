@@ -15,7 +15,7 @@ import { GEOCODING_PROVIDER, type GeocodingProvider } from './geocoding.types';
       inject: [ConfigService],
       useFactory: (config: ConfigService): GeocodingProvider => {
         const provider = (config.get<string>('GEOCODING_PROVIDER') ?? 'photon').toLowerCase();
-        const userAgent = config.get<string>('GEOCODING_USER_AGENT') ?? 'LogPoseMap/0.1.0 (https://logposemap.local)';
+        const userAgent = config.get<string>('GEOCODING_USER_AGENT') ?? 'LogPoseMap/0.2.0 (https://logposemap.local)';
         const rawTimeout = Number(config.get<string>('GEOCODING_TIMEOUT_MS') ?? 5000);
         const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 5000;
 

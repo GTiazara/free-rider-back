@@ -1,13 +1,42 @@
 # logposemap-back
 
-API backend NestJS de **LogPoseMap** (version `0.1.0`).
+API backend NestJS de **LogPoseMap** (version `0.2.0`).
 
 ## Endpoints
 
-- `GET /health` : état du service, version et fournisseur de géocodage configuré.
+- `GET /health` : état du service, version (`0.2.0`), fournisseur de géocodage et fournisseur de routage configurés.
 - `GET /geocoding/search?q=<texte>&limit=<1..10>&lat=<opt>&lon=<opt>&lang=fr` : recherche normalisée d'adresses via `Photon` (par défaut) ou `Nominatim`.
+- `GET /routing/route?fromLat=<...>&fromLon=<...>&toLat=<...>&toLon=<...>&profile=car|motorcycle|bicycle|pedestrian&alternatives=0..2&avoidHighways=<true|false>&avoidTolls=<true|false>&avoidFerries=<true|false>` : calcul d'itinéraires et d'alternatives via `Valhalla` (par défaut), avec options d'évitement des autoroutes, péages et bacs.
 
-En production derrière Traefik, l'API est publiée sous le préfixe `/api` (par exemple `https://api.logposemap.skippylab.com/api/health`) : le middleware `stripPrefix` retire `/api` avant de transmettre la requête au conteneur, qui continue d'exposer `/health` et `/geocoding/search`.
+Exemple :
+
+```bash
+curl "http://localhost:3000/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&profile=car&alternatives=2&avoidHighways=true&avoidTolls=true&avoidFerries=true"
+```
+
+Réponse normalisée :
+
+```json
+{
+  "routes": [
+    {
+      "id": "primary",
+      "profile": "car",
+      "distanceMeters": 17407,
+      "durationSeconds": 1565,
+      "geometry": [{ "lat": 45.7578, "lon": 4.832 }]
+    }
+  ]
+}
+```
+
+- `profile` vaut `car` par défaut (`auto` côté Valhalla) ; `motorcycle`, `bicycle` et `pedestrian` sont également pris en charge.
+- `alternatives` vaut `2` par défaut (bornes `0..2`) ; les alternatives portent les identifiants `alternate-1`, `alternate-2`.
+- `avoidHighways`, `avoidTolls` et `avoidFerries` sont des booléens stricts (`true`/`false`, insensibles à la casse) valant `false` par défaut ; toute autre valeur (`1`, `0`, `yes`, vide…) produit `400`. L'adaptateur Valhalla transmet `costing_options` selon le profil : `use_highways`, `use_tolls` et `use_ferry` à `0` pour Voiture et Moto ; `use_ferry` à `0` uniquement pour Vélo et Piéton (les options non pertinentes sont ignorées).
+- Erreurs : `400` pour des paramètres invalides, `422` lorsqu'aucun itinéraire n'est calculable, `502` si le fournisseur est indisponible ou renvoie une réponse inexploitable, `504` en cas de dépassement de `ROUTING_TIMEOUT_MS`. Les réponses ne contiennent jamais de trace technique interne.
+- Le fournisseur est isolé derrière le contrat `RoutingProvider` (`src/routing/routing.types.ts`) et l'adaptateur `ValhallaRoutingAdapter` (`src/routing/adapters/valhalla-routing.adapter.ts`) : le contrôleur, le DTO et le service ne dépendent pas de Valhalla.
+
+En production derrière Traefik, l'API est publiée sous le préfixe `/api` (par exemple `https://logposemapback.skippylab.com/api/health` ou `/api/routing/route`) : le middleware `stripPrefix` retire `/api` avant de transmettre la requête au conteneur, qui continue d'exposer `/health`, `/geocoding/search` et `/routing/route`.
 
 ## Variables d'environnement
 
@@ -16,11 +45,15 @@ Copier `.env.example` vers `.env` pour le développement local et adapter si bes
 - `PORT` (défaut `3000`)
 - `CORS_ORIGIN` (liste séparée par des virgules)
 - `GEOCODING_PROVIDER` (`photon` ou `nominatim`)
-- `GEOCODING_BASE_URL` (URL de base du fournisseur)
+- `GEOCODING_BASE_URL` (URL de base du fournisseur de géocodage)
 - `GEOCODING_USER_AGENT` (requis pour respecter la politique d'usage OSM/Nominatim)
 - `GEOCODING_TIMEOUT_MS` (défaut `5000`)
+- `ROUTING_PROVIDER` (`valhalla`, valeur par défaut ; toute valeur inconnue retombe sur Valhalla)
+- `ROUTING_BASE_URL` (défaut `https://valhalla1.openstreetmap.de`, configurable pour une instance auto-hébergée)
+- `ROUTING_USER_AGENT` (en-tête envoyé à Valhalla)
+- `ROUTING_TIMEOUT_MS` (défaut `8000`)
 
-Les variables `DATABASE_URL` et `REDIS_URL` sont présentes dans `.env.example` pour les phases futures ; elles ne sont pas encore utilisées par le backend.
+Les variables `DATABASE_URL` et `VALKEY_URL` sont présentes dans `.env.example` pour les phases futures ; elles ne sont pas encore utilisées par le backend. Valkey étant compatible avec le protocole Redis, l'URL utilise le schéma `redis://`.
 
 ## Commandes
 
@@ -45,14 +78,14 @@ Le fichier `docker-compose.yml` déploie l'image `logposemap-back:prod` sur le s
 Prérequis :
 
 - réseau Docker externe `proxy` existant et partagé avec Traefik ;
-- DNS `api.logposemap.skippylab.com` pointant vers le serveur Traefik ;
+- DNS `logposemapback.skippylab.com` pointant vers le serveur Traefik ;
 - entrypoints `web` / `websecure` et résolveur de certificats `myresolver` identiques à ceux de l'installation Traefik (sinon adapter les labels du compose).
 
 Déploiement :
 
 ```bash
 cp .env.production.example .env.production
-# Adapter BACKEND_HOST, CORS_ORIGIN et les options de géocodage dans .env.production
+# Adapter BACKEND_HOST, CORS_ORIGIN et les options de géocodage/routage dans .env.production
 docker compose --env-file .env.production up -d --build
 ```
 
@@ -62,7 +95,7 @@ Vérifications :
 
 ```bash
 docker compose --env-file .env.production ps
-curl -fsS https://api.logposemap.skippylab.com/api/health
+curl -fsS https://logposemapback.skippylab.com/api/health
 ```
 
 Validation locale de la configuration du compose sans déployer :
@@ -71,4 +104,4 @@ Validation locale de la configuration du compose sans déployer :
 docker compose --env-file .env.production.example config
 ```
 
-Côté frontend GitHub Pages, configurer la variable Actions `VITE_API_BASE_URL` avec l'URL publique de l'API suivie de `/api` : `https://api.logposemap.skippylab.com/api`. Le préfixe `/api` est obligatoire, car le frontend appelle ensuite `/geocoding/search`.
+Côté frontend GitHub Pages, configurer la variable Actions `VITE_API_BASE_URL` avec l'URL publique de l'API suivie de `/api` : `https://logposemapback.skippylab.com/api`. Le préfixe `/api` est obligatoire, car le frontend appelle ensuite `/geocoding/search` et `/routing/route`.
