@@ -63,6 +63,7 @@ const defaultQuery: RoutingQuery = {
   avoidHighways: false,
   avoidTolls: false,
   avoidFerries: false,
+  traffic: false,
 };
 
 const shapeA: RoutingPoint[] = [
@@ -109,6 +110,7 @@ describe('ValhallaRoutingAdapter', () => {
       alternates: 2,
       units: 'kilometers',
       language: 'fr-FR',
+      turn_lanes: true,
     });
     expect(init.signal).toBeInstanceOf(AbortSignal);
 
@@ -116,6 +118,7 @@ describe('ValhallaRoutingAdapter', () => {
     expect(routes.map(route => route.id)).toEqual(['primary', 'alternate-1', 'alternate-2']);
     expect(routes.every(route => route.profile === 'car')).toBe(true);
     expect(routes[0].distanceMeters).toBe(17407);
+    expect(routes[0].steps).toEqual([]);
     expect(routes[0].durationSeconds).toBe(1565);
     expect(routes[0].geometry).toHaveLength(2);
     expect(routes[0].geometry[0].lat).toBeCloseTo(45.7578, 6);
@@ -230,6 +233,202 @@ describe('ValhallaRoutingAdapter', () => {
         avoidFerries: false,
       }),
     ).toBeUndefined();
+  });
+
+  it('transmet date_time pour le trafic sur les profils motorisés uniquement', async () => {
+    const fixedNow = () => new Date(2026, 11, 31, 15, 7, 45);
+    for (const [profile, expected] of [
+      ['car', true],
+      ['motorcycle', true],
+      ['bicycle', false],
+      ['pedestrian', false],
+    ] as const) {
+      const fetchMock = jest
+        .fn()
+        .mockResolvedValue(jsonResponse({ trip: makeTrip([shapeA], 5.615, 4128.555) }));
+      const adapter = new ValhallaRoutingAdapter(
+        'https://valhalla.example',
+        'LogPoseMap/Test',
+        8000,
+        fetchMock,
+        fixedNow,
+      );
+
+      await adapter.route({ ...defaultQuery, profile, traffic: true });
+
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+      if (expected) {
+        expect(body.date_time).toEqual({ type: 1, value: '2026-12-31T15:07' });
+      } else {
+        expect(body.date_time).toBeUndefined();
+      }
+    }
+
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValue(jsonResponse({ trip: makeTrip([shapeA], 5.615, 4128.555) }));
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      fetchMock,
+      fixedNow,
+    );
+    await adapter.route({ ...defaultQuery, profile: 'car', traffic: false });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).date_time).toBeUndefined();
+  });
+
+  it('normalise les manœuvres, instructions vocales, voies et indices multi-segments', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse({
+        trip: {
+          summary: { length: 1.4, time: 180 },
+          legs: [
+            {
+              shape: encodePolyline([
+                { lat: 45.75, lon: 4.83 },
+                { lat: 45.76, lon: 4.84 },
+                { lat: 45.77, lon: 4.85 },
+              ]),
+              maneuvers: [
+                {
+                  type: 1,
+                  instruction: 'Prenez la direction du nord-est sur la rue de la République.',
+                  verbal_pre_transition_instruction: 'Prenez la direction du nord-est.',
+                  length: 0.6,
+                  time: 50.4,
+                  begin_shape_index: 0,
+                  end_shape_index: 1,
+                  street_names: ['Rue de la République'],
+                  lanes: [{ directions: ['straight', 'right'], valid: true, active: false }],
+                },
+                {
+                  type: 13,
+                  instruction: 'Tournez à droite sur le cours Gambetta.',
+                  verbal_pre_transition_instruction: 'Dans 100 mètres, tournez à droite.',
+                  length: 0.8,
+                  time: 129.6,
+                  begin_shape_index: 1,
+                  end_shape_index: 2,
+                  roundabout_exit_count: 2,
+                },
+              ],
+            },
+            {
+              shape: encodePolyline([
+                { lat: 45.77, lon: 4.85 },
+                { lat: 45.771, lon: 4.851 },
+              ]),
+              maneuvers: [
+                {
+                  type: 4,
+                  instruction: 'Vous êtes arrivé à destination.',
+                  verbal_post_transition_instruction: 'Vous êtes arrivé.',
+                  length: 0.12,
+                  time: 0,
+                  begin_shape_index: 0,
+                  end_shape_index: 1,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      fetchMock,
+    );
+
+    const routes = await adapter.route({ ...defaultQuery, alternatives: 0 });
+
+    expect(routes).toHaveLength(1);
+    const route = routes[0];
+    expect(route.geometry).toHaveLength(4);
+    expect(route.steps).toHaveLength(3);
+    expect(route.steps[0]).toMatchObject({
+      index: 0,
+      instruction: 'Prenez la direction du nord-est sur la rue de la République.',
+      verbalInstruction: 'Prenez la direction du nord-est.',
+      distanceMeters: 600,
+      durationSeconds: 50,
+      geometryIndex: 0,
+      endGeometryIndex: 1,
+      streetNames: ['Rue de la République'],
+      maneuverType: 1,
+      roundaboutExitCount: null,
+    });
+    expect(route.steps[0].lanes).toEqual([
+      { directions: ['straight', 'right'], valid: true, active: false },
+    ]);
+    expect(route.steps[1]).toMatchObject({
+      index: 1,
+      instruction: 'Tournez à droite sur le cours Gambetta.',
+      verbalInstruction: 'Dans 100 mètres, tournez à droite.',
+      distanceMeters: 800,
+      durationSeconds: 130,
+      geometryIndex: 1,
+      endGeometryIndex: 2,
+      maneuverType: 13,
+      roundaboutExitCount: 2,
+    });
+    expect(route.steps[2]).toMatchObject({
+      index: 2,
+      instruction: 'Vous êtes arrivé à destination.',
+      verbalInstruction: 'Vous êtes arrivé.',
+      geometryIndex: 2,
+      endGeometryIndex: 3,
+      maneuverType: 4,
+    });
+  });
+
+  it('ignore les manœuvres malformées sans invalider l’itinéraire', async () => {
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse({
+        trip: {
+          summary: { length: 1, time: 60 },
+          legs: [
+            {
+              shape: encodePolyline(shapeA),
+              maneuvers: [
+                null,
+                { type: 1, length: 0.2, time: 20 },
+                {
+                  type: 8,
+                  instruction: 'Continuez tout droit.',
+                  length: -1,
+                  time: 'nope',
+                  begin_shape_index: 0,
+                  end_shape_index: 1,
+                  street_names: ['Rue A', '', 42],
+                  lanes: [{ directions: [], valid: true }, { directions: ['left'], valid: 'yes' }],
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      fetchMock,
+    );
+
+    const routes = await adapter.route(defaultQuery);
+
+    expect(routes[0].steps).toHaveLength(1);
+    expect(routes[0].steps[0]).toMatchObject({
+      instruction: 'Continuez tout droit.',
+      verbalInstruction: 'Continuez tout droit.',
+      distanceMeters: 0,
+      durationSeconds: 0,
+      streetNames: ['Rue A'],
+      lanes: [{ directions: ['left'], valid: false, active: false }],
+    });
   });
 
   it('concatène les segments et supprime les points de jonction dupliqués', async () => {
@@ -421,6 +620,178 @@ describe('ValhallaRoutingAdapter', () => {
       constructor: BadGatewayException,
       message: ROUTING_BAD_GATEWAY_MESSAGE,
     });
+  });
+
+  it('enrichit les limitations de vitesse des étapes via trace_attributes pour les profils motorisés', async () => {
+    const shape = encodePolyline([
+      { lat: 45.75, lon: 4.83 },
+      { lat: 45.76, lon: 4.84 },
+      { lat: 45.77, lon: 4.85 },
+    ]);
+    const tripPayload = {
+      trip: {
+        summary: { length: 1.4, time: 180 },
+        legs: [
+          {
+            shape,
+            maneuvers: [
+              {
+                type: 1,
+                instruction: 'Prenez la direction du nord-est.',
+                length: 0.6,
+                time: 50,
+                begin_shape_index: 0,
+                end_shape_index: 1,
+              },
+              {
+                type: 13,
+                instruction: 'Tournez à droite.',
+                length: 0.8,
+                time: 130,
+                begin_shape_index: 1,
+                end_shape_index: 2,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const tracePayload = {
+      edges: [
+        { speed_limit: 30, begin_shape_index: 0, end_shape_index: 1 },
+        { speed_limit: 50, begin_shape_index: 1, end_shape_index: 2 },
+      ],
+    };
+    const fetchMock = jest.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        jsonResponse(url.endsWith('/trace_attributes') ? tracePayload : tripPayload),
+      ),
+    );
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example/',
+      'LogPoseMap/Test',
+      8000,
+      fetchMock,
+    );
+
+    const routes = await adapter.route({ ...defaultQuery, profile: 'motorcycle', alternatives: 0 });
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [traceUrl, traceInit] = fetchMock.mock.calls[1];
+    expect(traceUrl).toBe('https://valhalla.example/trace_attributes');
+    expect(traceInit.method).toBe('POST');
+    const traceBody = JSON.parse(traceInit.body);
+    expect(traceBody).toMatchObject({
+      encoded_polyline: shape,
+      costing: 'motorcycle',
+      shape_match: 'map_snap',
+    });
+    expect(traceBody.filters.attributes).toEqual(
+      expect.arrayContaining(['edge.speed_limit']),
+    );
+    expect(routes[0].steps.map(step => step.speedLimitKmh)).toEqual([30, 50]);
+  });
+
+  it('laisse speedLimitKmh null si trace_attributes échoue ou renvoie des limits invalides', async () => {
+    const shape = encodePolyline(shapeA);
+    const tripPayload = {
+      trip: {
+        summary: { length: 1.4, time: 180 },
+        legs: [
+          {
+            shape,
+            maneuvers: [
+              {
+                type: 1,
+                instruction: 'Continuez tout droit.',
+                length: 1.4,
+                time: 180,
+                begin_shape_index: 0,
+                end_shape_index: 1,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const failingFetch = jest.fn().mockImplementation((url: string) =>
+      url.endsWith('/trace_attributes')
+        ? Promise.reject(new TypeError('trace down'))
+        : Promise.resolve(jsonResponse(tripPayload)),
+    );
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      failingFetch,
+    );
+
+    const routes = await adapter.route({ ...defaultQuery, alternatives: 0 });
+    expect(routes[0].steps[0].speedLimitKmh).toBeNull();
+
+    const invalidFetch = jest.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        jsonResponse(
+          url.endsWith('/trace_attributes')
+            ? {
+                edges: [
+                  { speed_limit: 'fast', begin_shape_index: 0, end_shape_index: 1 },
+                  { speed_limit: 900, begin_shape_index: 0, end_shape_index: 1 },
+                ],
+              }
+            : tripPayload,
+        ),
+      ),
+    );
+    const invalidAdapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      invalidFetch,
+    );
+    const invalidRoutes = await invalidAdapter.route({ ...defaultQuery, alternatives: 0 });
+    expect(invalidRoutes[0].steps[0].speedLimitKmh).toBeNull();
+  });
+
+  it('n’appelle pas trace_attributes pour un profil non motorisé', async () => {
+    const shape = encodePolyline(shapeA);
+    const fetchMock = jest.fn().mockResolvedValue(
+      jsonResponse({
+        trip: {
+          summary: { length: 1, time: 300 },
+          legs: [
+            {
+              shape,
+              maneuvers: [
+                {
+                  type: 1,
+                  instruction: 'Continuez tout droit.',
+                  length: 1,
+                  time: 300,
+                  begin_shape_index: 0,
+                  end_shape_index: 1,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    );
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      fetchMock,
+    );
+
+    const routes = await adapter.route({
+      ...defaultQuery,
+      profile: 'bicycle',
+      alternatives: 0,
+    });
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(routes[0].steps[0].speedLimitKmh).toBeNull();
   });
 });
 

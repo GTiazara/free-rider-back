@@ -17,6 +17,7 @@ export class RoutingController {
       avoidHighways: query.avoidHighways,
       avoidTolls: query.avoidTolls,
       avoidFerries: query.avoidFerries,
+      traffic: query.traffic,
     });
   }
 }

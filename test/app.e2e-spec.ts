@@ -38,6 +38,7 @@ describe('API LogPoseMap (e2e)', () => {
       { lat: 45.7578, lon: 4.832 },
       { lat: 45.7719, lon: 4.8902 },
     ],
+    steps: [],
   };
 
   const alternateRoute: RouteOption = {
@@ -49,6 +50,7 @@ describe('API LogPoseMap (e2e)', () => {
       { lat: 45.7578, lon: 4.832 },
       { lat: 45.765, lon: 4.86 },
     ],
+    steps: [],
   };
 
   beforeAll(async () => {
@@ -81,7 +83,7 @@ describe('API LogPoseMap (e2e)', () => {
     expect(res.body).toEqual({
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.2.0',
+      version: '0.3.0',
       geocodingProvider: 'photon',
       routingProvider: 'valhalla',
     });
@@ -209,6 +211,7 @@ describe('API LogPoseMap (e2e)', () => {
       avoidHighways: false,
       avoidTolls: false,
       avoidFerries: false,
+      traffic: false,
     });
   });
 
@@ -228,6 +231,7 @@ describe('API LogPoseMap (e2e)', () => {
       avoidHighways: false,
       avoidTolls: false,
       avoidFerries: false,
+      traffic: false,
     });
   });
 
@@ -246,6 +250,20 @@ describe('API LogPoseMap (e2e)', () => {
         avoidTolls: false,
         avoidFerries: true,
       }),
+    );
+  });
+
+  it('GET /routing/route transmet l’option de trafic booléenne', async () => {
+    mockRoutingProvider.route.mockResolvedValue([primaryRoute]);
+
+    await request(app.getHttpServer())
+      .get(
+        '/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&traffic=TRUE',
+      )
+      .expect(200);
+
+    expect(mockRoutingProvider.route).toHaveBeenCalledWith(
+      expect.objectContaining({ traffic: true }),
     );
   });
 
@@ -284,6 +302,9 @@ describe('API LogPoseMap (e2e)', () => {
       '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidTolls=0',
       '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidFerries=abc',
       '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&avoidFerries=yes',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&traffic=',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&traffic=1',
+      '/routing/route?fromLat=45.75&fromLon=4.83&toLat=45.77&toLon=4.89&traffic=yes',
     ];
 
     for (const query of invalidQueries) {

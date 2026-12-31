@@ -1,17 +1,17 @@
 # logposemap-back
 
-API backend NestJS de **LogPoseMap** (version `0.2.0`).
+API backend NestJS de **LogPoseMap** (version `0.3.0`).
 
 ## Endpoints
 
-- `GET /health` : état du service, version (`0.2.0`), fournisseur de géocodage et fournisseur de routage configurés.
+- `GET /health` : état du service, version (`0.3.0`), fournisseur de géocodage et fournisseur de routage configurés.
 - `GET /geocoding/search?q=<texte>&limit=<1..10>&lat=<opt>&lon=<opt>&lang=fr` : recherche normalisée d'adresses via `Photon` (par défaut) ou `Nominatim`.
-- `GET /routing/route?fromLat=<...>&fromLon=<...>&toLat=<...>&toLon=<...>&profile=car|motorcycle|bicycle|pedestrian&alternatives=0..2&avoidHighways=<true|false>&avoidTolls=<true|false>&avoidFerries=<true|false>` : calcul d'itinéraires et d'alternatives via `Valhalla` (par défaut), avec options d'évitement des autoroutes, péages et bacs.
+- `GET /routing/route?fromLat=<...>&fromLon=<...>&toLat=<...>&toLon=<...>&profile=car|motorcycle|bicycle|pedestrian&alternatives=0..2&avoidHighways=<true|false>&avoidTolls=<true|false>&avoidFerries=<true|false>&traffic=<true|false>` : calcul d'itinéraires et d'alternatives via `Valhalla` (par défaut), avec options d'évitement des autoroutes, péages et bacs, prise en compte du trafic et étapes de guidage normalisées (`steps`).
 
 Exemple :
 
 ```bash
-curl "http://localhost:3000/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&profile=car&alternatives=2&avoidHighways=true&avoidTolls=true&avoidFerries=true"
+curl "http://localhost:3000/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&profile=car&alternatives=2&avoidHighways=true&avoidTolls=true&avoidFerries=true&traffic=true"
 ```
 
 Réponse normalisée :
@@ -24,7 +24,22 @@ Réponse normalisée :
       "profile": "car",
       "distanceMeters": 17407,
       "durationSeconds": 1565,
-      "geometry": [{ "lat": 45.7578, "lon": 4.832 }]
+      "geometry": [{ "lat": 45.7578, "lon": 4.832 }],
+      "steps": [
+        {
+          "index": 0,
+          "instruction": "Conduisez vers le nord sur Rue de la République.",
+          "verbalInstruction": "Conduisez vers le nord sur Rue de la République.",
+          "distanceMeters": 850,
+          "durationSeconds": 95,
+          "geometryIndex": 0,
+          "endGeometryIndex": 12,
+          "streetNames": ["Rue de la République"],
+          "maneuverType": 1,
+          "roundaboutExitCount": null,
+          "lanes": []
+        }
+      ]
     }
   ]
 }
@@ -32,7 +47,9 @@ Réponse normalisée :
 
 - `profile` vaut `car` par défaut (`auto` côté Valhalla) ; `motorcycle`, `bicycle` et `pedestrian` sont également pris en charge.
 - `alternatives` vaut `2` par défaut (bornes `0..2`) ; les alternatives portent les identifiants `alternate-1`, `alternate-2`.
-- `avoidHighways`, `avoidTolls` et `avoidFerries` sont des booléens stricts (`true`/`false`, insensibles à la casse) valant `false` par défaut ; toute autre valeur (`1`, `0`, `yes`, vide…) produit `400`. L'adaptateur Valhalla transmet `costing_options` selon le profil : `use_highways`, `use_tolls` et `use_ferry` à `0` pour Voiture et Moto ; `use_ferry` à `0` uniquement pour Vélo et Piéton (les options non pertinentes sont ignorées).
+- `avoidHighways`, `avoidTolls`, `avoidFerries` et `traffic` sont des booléens stricts (`true`/`false`, insensibles à la casse) valant `false` par défaut ; toute autre valeur (`1`, `0`, `yes`, vide…) produit `400`. L'adaptateur Valhalla transmet `costing_options` selon le profil : `use_highways`, `use_tolls` et `use_ferry` à `0` pour Voiture et Moto ; `use_ferry` à `0` uniquement pour Vélo et Piéton (les options non pertinentes sont ignorées).
+- `traffic=true` n'affecte que les profils motorisés (`car`, `motorcycle`) : l'adaptateur ajoute `date_time: { "type": 1, "value": "AAAA-MM-JJTHH:mm" }` à l'heure locale du serveur (horloge injectable). Le paramètre est ignoré pour `bicycle` et `pedestrian` (aucun `date_time` envoyé).
+- `steps` est dérivée des `maneuvers` Valhalla (`turn_lanes: true`, multi-segments) : `index`, `instruction`, `verbalInstruction`, `distanceMeters`, `durationSeconds`, `geometryIndex`, `endGeometryIndex`, `streetNames`, `maneuverType`, `roundaboutExitCount` et `lanes` (`directions`, `valid`, `active`). Les manœuvres absentes ou malformées sont ignorées sans invalider l'itinéraire ; `steps` peut être vide.
 - Erreurs : `400` pour des paramètres invalides, `422` lorsqu'aucun itinéraire n'est calculable, `502` si le fournisseur est indisponible ou renvoie une réponse inexploitable, `504` en cas de dépassement de `ROUTING_TIMEOUT_MS`. Les réponses ne contiennent jamais de trace technique interne.
 - Le fournisseur est isolé derrière le contrat `RoutingProvider` (`src/routing/routing.types.ts`) et l'adaptateur `ValhallaRoutingAdapter` (`src/routing/adapters/valhalla-routing.adapter.ts`) : le contrôleur, le DTO et le service ne dépendent pas de Valhalla.
 

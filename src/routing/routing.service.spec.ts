@@ -12,6 +12,7 @@ describe('RoutingService', () => {
         { lat: 45.7578, lon: 4.832 },
         { lat: 45.7719, lon: 4.8902 },
       ],
+      steps: [],
     };
     const provider: jest.Mocked<RoutingProvider> = {
       name: 'valhalla',
@@ -26,6 +27,7 @@ describe('RoutingService', () => {
       avoidHighways: false,
       avoidTolls: false,
       avoidFerries: false,
+      traffic: true,
     };
 
     const response = await service.route(query);

@@ -12,12 +12,34 @@ export interface RoutingPoint {
   lon: number;
 }
 
+export interface RouteLane {
+  directions: string[];
+  valid: boolean;
+  active: boolean;
+}
+
+export interface RouteStep {
+  index: number;
+  instruction: string;
+  verbalInstruction: string;
+  distanceMeters: number;
+  durationSeconds: number;
+  geometryIndex: number;
+  endGeometryIndex: number;
+  streetNames: string[];
+  maneuverType: number;
+  roundaboutExitCount: number | null;
+  lanes: RouteLane[];
+  speedLimitKmh: number | null;
+}
+
 export interface RouteOption {
   id: string;
   profile: RouteProfile;
   distanceMeters: number;
   durationSeconds: number;
   geometry: RoutingPoint[];
+  steps: RouteStep[];
 }
 
 export interface RouteAvoidOptions {
@@ -31,6 +53,7 @@ export interface RoutingQuery extends RouteAvoidOptions {
   to: RoutingPoint;
   profile: RouteProfile;
   alternatives: number;
+  traffic: boolean;
 }
 
 export interface RoutingResponse {

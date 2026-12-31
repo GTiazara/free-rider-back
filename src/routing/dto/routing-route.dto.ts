@@ -87,4 +87,9 @@ export class RoutingRouteDto {
   @Transform(toStrictBoolean)
   @IsBoolean({ message: 'Le paramètre avoidFerries doit être un booléen (true ou false).' })
   avoidFerries: boolean = false;
+
+  @IsOptional()
+  @Transform(toStrictBoolean)
+  @IsBoolean({ message: 'Le paramètre traffic doit être un booléen (true ou false).' })
+  traffic: boolean = false;
 }

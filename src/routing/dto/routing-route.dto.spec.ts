@@ -29,25 +29,21 @@ describe('RoutingRouteDto', () => {
     expect(dto.avoidHighways).toBe(false);
     expect(dto.avoidTolls).toBe(false);
     expect(dto.avoidFerries).toBe(false);
+    expect(dto.traffic).toBe(false);
   });
 
-  it('accepte les options d’évitement booléennes true/false (insensibles à la casse)', async () => {
-    const dto = plainToInstance(RoutingRouteDto, {
-      ...validQuery,
-      avoidHighways: 'true',
-      avoidTolls: ' FALSE ',
-      avoidFerries: true,
-    });
-    const errors = await validate(dto);
+  it('accepte l’option traffic booléenne true/false (insensible à la casse)', async () => {
+    const enabled = plainToInstance(RoutingRouteDto, { ...validQuery, traffic: ' TRUE ' });
+    expect(await validate(enabled)).toHaveLength(0);
+    expect(enabled.traffic).toBe(true);
 
-    expect(errors).toHaveLength(0);
-    expect(dto.avoidHighways).toBe(true);
-    expect(dto.avoidTolls).toBe(false);
-    expect(dto.avoidFerries).toBe(true);
+    const disabled = plainToInstance(RoutingRouteDto, { ...validQuery, traffic: false });
+    expect(await validate(disabled)).toHaveLength(0);
+    expect(disabled.traffic).toBe(false);
   });
 
-  it('rejette les options d’évitement non booléennes ou vides', async () => {
-    for (const key of ['avoidHighways', 'avoidTolls', 'avoidFerries']) {
+  it('rejette les options d’évitement et de trafic non booléennes ou vides', async () => {
+    for (const key of ['avoidHighways', 'avoidTolls', 'avoidFerries', 'traffic']) {
       for (const value of ['', '1', '0', 'yes', 'abc', ['true', 'false']]) {
         expect(
           (await validateQuery({ ...validQuery, [key]: value })).length,
