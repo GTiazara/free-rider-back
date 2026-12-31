@@ -70,7 +70,7 @@ Copier `.env.example` vers `.env` pour le développement local et adapter si bes
 - `ROUTING_USER_AGENT` (en-tête envoyé à Valhalla)
 - `ROUTING_TIMEOUT_MS` (défaut `8000`)
 
-Les variables `DATABASE_URL` et `VALKEY_URL` sont présentes dans `.env.example` pour les phases futures ; elles ne sont pas encore utilisées par le backend. Valkey étant compatible avec le protocole Redis, l'URL utilise le schéma `redis://`.
+`VALKEY_URL` est défini dans le déploiement Compose sur `redis://valkey:6379` et le conteneur rejoint le réseau partagé `infrastructure_internal`. Valkey étant compatible avec le protocole Redis, l'URL utilise le schéma `redis://`. La logique applicative de cache n'est pas encore implémentée.
 
 ## Commandes
 
