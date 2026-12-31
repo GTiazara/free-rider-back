@@ -22,6 +22,8 @@ services:
     networks:
       - default
       - proxy
+      - pg_net
+      - infrastructure_internal
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=proxy"
@@ -61,3 +63,9 @@ networks:
   proxy:
     external: true
     name: proxy
+  pg_net:
+    external: true
+    name: infra_pg_net
+  infrastructure_internal:
+    external: true
+    name: infrastructure_internal
