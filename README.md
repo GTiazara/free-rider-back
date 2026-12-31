@@ -1,10 +1,10 @@
 # logposemap-back
 
-API backend NestJS de **LogPoseMap** (version `0.3.0`).
+API backend NestJS de **LogPoseMap** (version `0.3.1`).
 
 ## Endpoints
 
-- `GET /health` : état du service, version (`0.3.0`), fournisseur de géocodage et fournisseur de routage configurés.
+- `GET /health` : état du service, version (`0.3.1`), fournisseur de géocodage et fournisseur de routage configurés.
 - `GET /geocoding/search?q=<texte>&limit=<1..10>&lat=<opt>&lon=<opt>&lang=fr` : recherche normalisée d'adresses via `Photon` (par défaut) ou `Nominatim`.
 - `GET /routing/route?fromLat=<...>&fromLon=<...>&toLat=<...>&toLon=<...>&profile=car|motorcycle|bicycle|pedestrian&alternatives=0..2&avoidHighways=<true|false>&avoidTolls=<true|false>&avoidFerries=<true|false>&traffic=<true|false>` : calcul d'itinéraires et d'alternatives via `Valhalla` (par défaut), avec options d'évitement des autoroutes, péages et bacs, prise en compte du trafic et étapes de guidage normalisées (`steps`).
 

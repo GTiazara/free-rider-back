@@ -83,7 +83,7 @@ describe('API LogPoseMap (e2e)', () => {
     expect(res.body).toEqual({
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.3.0',
+      version: '0.3.1',
       geocodingProvider: 'photon',
       routingProvider: 'valhalla',
     });
