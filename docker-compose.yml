@@ -1,0 +1,63 @@
+services:
+  logposemap-back:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: logposemap-back:prod
+    container_name: logposemap-back
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 15s
+    expose:
+      - "3000"
+    env_file: .env.production
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      CORS_ORIGIN: "${CORS_ORIGIN:?Renseigner l'origine HTTPS exacte du frontend}"
+      GEOCODING_PROVIDER: "${GEOCODING_PROVIDER:-photon}"
+      GEOCODING_BASE_URL: "${GEOCODING_BASE_URL:-https://photon.komoot.io}"
+      GEOCODING_USER_AGENT: "${GEOCODING_USER_AGENT:-LogPoseMap/0.1.0 (https://logposemap.skippylab.com)}"
+      GEOCODING_TIMEOUT_MS: "${GEOCODING_TIMEOUT_MS:-5000}"
+    networks:
+      - default
+      - proxy
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=proxy"
+      - "traefik.http.routers.logposemap-back.rule=Host(`${BACKEND_HOST:?Renseigner le domaine de l'API LogPoseMap}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.logposemap-back.entrypoints=websecure"
+      - "traefik.http.routers.logposemap-back.tls=true"
+      - "traefik.http.routers.logposemap-back.tls.certresolver=myresolver"
+      - "traefik.http.routers.logposemap-back.middlewares=logposemap-back-strip-api"
+      - "traefik.http.routers.logposemap-back.service=logposemap-back"
+      - "traefik.http.services.logposemap-back.loadbalancer.server.port=3000"
+      - "traefik.http.middlewares.logposemap-back-strip-api.stripprefix.prefixes=/api"
+      - "traefik.http.routers.logposemap-back-http.rule=Host(`${BACKEND_HOST:?Renseigner le domaine de l'API LogPoseMap}`) && PathPrefix(`/api`)"
+      - "traefik.http.routers.logposemap-back-http.entrypoints=web"
+      - "traefik.http.routers.logposemap-back-http.middlewares=logposemap-back-https"
+      - "traefik.http.routers.logposemap-back-http.service=logposemap-back"
+      - "traefik.http.middlewares.logposemap-back-https.redirectscheme.scheme=https"
+      - "traefik.http.middlewares.logposemap-back-https.redirectscheme.permanent=true"
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/health', {signal: AbortSignal.timeout(4000)}).then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+
+networks:
+  proxy:
+    external: true
+    name: proxy
