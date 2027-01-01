@@ -1,5 +1,6 @@
 import { Controller, Get } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { APP_VERSION } from '../config/appVersion';
 
 @Controller('health')
 export class HealthController {
@@ -11,7 +12,7 @@ export class HealthController {
     return {
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.3.2',
+      version: APP_VERSION,
       geocodingProvider: provider === 'nominatim' ? 'nominatim' : 'photon',
       routingProvider: 'valhalla',
     };

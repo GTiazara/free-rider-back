@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TtlCache } from '../common/cache/ttl-cache';
+import { resolveUserAgent } from '../config/appVersion';
 import { NominatimGeocodingAdapter } from './adapters/nominatim-geocoding.adapter';
 import { PhotonGeocodingAdapter } from './adapters/photon-geocoding.adapter';
 import { GeocodingController } from './geocoding.controller';
@@ -48,9 +49,7 @@ function readCacheConfig(value: string | undefined, fallback: number, allowZero:
       inject: [ConfigService],
       useFactory: (config: ConfigService): GeocodingProvider => {
         const provider = (config.get<string>('GEOCODING_PROVIDER') ?? 'photon').toLowerCase();
-        const userAgent =
-          config.get<string>('GEOCODING_USER_AGENT') ??
-          'LogPoseMap/0.3.2 (https://logposemap.local)';
+        const userAgent = resolveUserAgent(config.get<string>('GEOCODING_USER_AGENT'));
         const rawTimeout = Number(config.get<string>('GEOCODING_TIMEOUT_MS') ?? 5000);
         const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 5000;
 

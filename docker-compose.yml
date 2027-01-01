@@ -14,17 +14,18 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      APP_VERSION: "${APP_VERSION:-}"
       VALKEY_URL: redis://valkey:6379
       CORS_ORIGIN: "${CORS_ORIGIN:?Renseigner l'origine HTTPS exacte du frontend}"
       GEOCODING_PROVIDER: "${GEOCODING_PROVIDER:-photon}"
       GEOCODING_BASE_URL: "${GEOCODING_BASE_URL:-https://photon.komoot.io}"
-      GEOCODING_USER_AGENT: "${GEOCODING_USER_AGENT:-LogPoseMap/0.3.2 (https://logposemap.skippylab.com)}"
+      GEOCODING_USER_AGENT: "${GEOCODING_USER_AGENT:-}"
       GEOCODING_TIMEOUT_MS: "${GEOCODING_TIMEOUT_MS:-5000}"
       GEOCODING_CACHE_TTL_MS: "${GEOCODING_CACHE_TTL_MS:-60000}"
       GEOCODING_CACHE_MAX_ENTRIES: "${GEOCODING_CACHE_MAX_ENTRIES:-500}"
       ROUTING_PROVIDER: "${ROUTING_PROVIDER:-valhalla}"
       ROUTING_BASE_URL: "${ROUTING_BASE_URL:-https://valhalla1.openstreetmap.de}"
-      ROUTING_USER_AGENT: "${ROUTING_USER_AGENT:-LogPoseMap/0.3.2 (https://logposemap.skippylab.com)}"
+      ROUTING_USER_AGENT: "${ROUTING_USER_AGENT:-}"
       ROUTING_TIMEOUT_MS: "${ROUTING_TIMEOUT_MS:-8000}"
       ROUTING_CACHE_TTL_MS: "${ROUTING_CACHE_TTL_MS:-30000}"
       ROUTING_CACHE_MAX_ENTRIES: "${ROUTING_CACHE_MAX_ENTRIES:-200}"

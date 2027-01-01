@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TtlCache } from '../common/cache/ttl-cache';
+import { resolveUserAgent } from '../config/appVersion';
 import { ValhallaRoutingAdapter } from './adapters/valhalla-routing.adapter';
 import { RoutingController } from './routing.controller';
 import { ROUTING_CACHE, RoutingService } from './routing.service';
@@ -49,9 +50,7 @@ function readCacheConfig(value: string | undefined, fallback: number, allowZero:
         // Valhalla est le seul fournisseur implémenté ; toute valeur inconnue retombe dessus.
         const baseUrl =
           config.get<string>('ROUTING_BASE_URL') ?? 'https://valhalla1.openstreetmap.de';
-        const userAgent =
-          config.get<string>('ROUTING_USER_AGENT') ??
-          'LogPoseMap/0.3.2 (https://logposemap.local)';
+        const userAgent = resolveUserAgent(config.get<string>('ROUTING_USER_AGENT'));
         const rawTimeout = Number(config.get<string>('ROUTING_TIMEOUT_MS') ?? 8000);
         const timeoutMs =
           Number.isFinite(rawTimeout) && rawTimeout > 0 ? rawTimeout : 8000;

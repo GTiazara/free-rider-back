@@ -9,6 +9,7 @@ import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { TtlCache } from '../src/common/cache/ttl-cache';
+import { APP_VERSION } from '../src/config/appVersion';
 import { SafeExceptionFilter } from '../src/common/filters/safe-exception.filter';
 import { createValidationPipe } from '../src/common/pipes/validation-pipe.factory';
 import { GEOCODING_CACHE } from '../src/geocoding/geocoding.service';
@@ -109,7 +110,7 @@ describe('API LogPoseMap (e2e)', () => {
     expect(res.body).toEqual({
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.3.2',
+      version: APP_VERSION,
       geocodingProvider: 'photon',
       routingProvider: 'valhalla',
     });

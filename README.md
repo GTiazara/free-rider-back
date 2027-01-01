@@ -56,6 +56,7 @@ Réponse normalisée :
 - `traffic=true` n'affecte que les profils motorisés (`car`, `motorcycle`) : l'adaptateur ajoute `date_time: { "type": 1, "value": "AAAA-MM-JJTHH:mm" }` à l'heure locale du serveur (horloge injectable). Le paramètre est ignoré pour `bicycle` et `pedestrian` (aucun `date_time` envoyé).
 - `steps` est dérivée des `maneuvers` Valhalla (`turn_lanes: true`, multi-segments) : `index`, `instruction`, `verbalInstruction`, `distanceMeters`, `durationSeconds`, `geometryIndex`, `endGeometryIndex`, `streetNames`, `maneuverType`, `roundaboutExitCount`, `lanes` (`directions`, `valid`, `active`) et `speedLimitKmh` (limite agrégée de l'étape, repli). Les manœuvres absentes ou malformées sont ignorées sans invalider l'itinéraire ; `steps` peut être vide.
 - `speedLimits` (optionnel, `0.3.2`) expose les portions homogènes de limitation de vitesse extraites des arêtes `trace_attributes` Valhalla (`{ startGeometryIndex, endGeometryIndex, speedLimitKmh }` en indices globaux de la géométrie, arêtes contiguës de même limite fusionnées, trous conservés, limites valides `0 < speed_limit ≤ 300`, omis si vide). La limite d'étape `speedLimitKmh` reste fournie comme repli.
+- La version `0.4.0` de LogPoseMap est une version purement frontend : le backend reste en `0.3.2`, sans nouvelle route ni changement de logique métier. Côté backend, la version applicative est portée par une seule variable, `APP_VERSION` (`src/config/appVersion.ts`), indépendante de la version du frontend : la variable d'environnement `APP_VERSION` est prioritaire, sinon la version de `package.json` du backend est utilisée. Elle alimente à la fois `GET /health` et le User-Agent par défaut (`LogPoseMap/<version> (https://logposemap.local)`). Les variables `GEOCODING_USER_AGENT`/`ROUTING_USER_AGENT` restent des surcharges optionnelles (laisser vide pour utiliser le défaut ; `.env.production.example` fixe le domaine public de contact). Les fichiers audio du lecteur de musique restent sur l'appareil et ne transitent jamais par l'API.
 - Erreurs : `400` pour des paramètres invalides, `422` lorsqu'aucun itinéraire n'est calculable, `502` si le fournisseur est indisponible ou renvoie une réponse inexploitable, `504` en cas de dépassement de `ROUTING_TIMEOUT_MS`. Les réponses ne contiennent jamais de trace technique interne.
 - Le fournisseur est isolé derrière le contrat `RoutingProvider` (`src/routing/routing.types.ts`) et l'adaptateur `ValhallaRoutingAdapter` (`src/routing/adapters/valhalla-routing.adapter.ts`) : le contrôleur, le DTO et le service ne dépendent pas de Valhalla.
 
@@ -66,6 +67,7 @@ En production derrière Traefik, l'API est publiée sous le préfixe `/api` (par
 Copier `.env.example` vers `.env` pour le développement local et adapter si besoin :
 
 - `PORT` (défaut `3000`)
+- `APP_VERSION` (version applicative du backend, indépendante du frontend ; vide = version de `package.json`)
 - `CORS_ORIGIN` (liste séparée par des virgules)
 - `GEOCODING_PROVIDER` (`photon` ou `nominatim`)
 - `GEOCODING_BASE_URL` (URL de base du fournisseur de géocodage)
