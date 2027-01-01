@@ -62,6 +62,17 @@ Réponse normalisée :
 
 En production derrière Traefik, l'API est publiée sous le préfixe `/api` (par exemple `https://logposemapback.skippylab.com/api/health` ou `/api/routing/route`) : le middleware `stripPrefix` retire `/api` avant de transmettre la requête au conteneur, qui continue d'exposer `/health`, `/geocoding/search` et `/routing/route`.
 
+## Sources des données
+
+Le backend ne stocke aucune donnée de lieux ni de cartes : il relaie en direct les fournisseurs externes configurés (aucune base PostgreSQL/PostGIS ni Valkey utilisée pour ces données ; le cache est en mémoire).
+
+| Donnée | Fournisseur et lien | Configuration par défaut |
+| --- | --- | --- |
+| Stations-service, adresses et lieux | [Photon](https://photon.komoot.io) (géocodeur OpenStreetMap, [projet](https://github.com/komoot/photon)) ou [Nominatim](https://nominatim.openstreetmap.org) ([politique d'usage](https://operations.osmfoundation.org/policies/nominatim/)) — données © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright) | `GEOCODING_PROVIDER=photon`, `GEOCODING_BASE_URL=https://photon.komoot.io` |
+| Itinéraires, manœuvres, options d'évitement, limitations de vitesse (`trace_attributes`) et trafic estimé (`date_time`) | [Valhalla](https://valhalla1.openstreetmap.de) ([projet](https://valhalla.github.io/valhalla/), données © [contributeurs OpenStreetMap](https://www.openstreetmap.org/copyright)) | `ROUTING_PROVIDER=valhalla`, `ROUTING_BASE_URL=https://valhalla1.openstreetmap.de` |
+
+Les fonds de carte (OpenFreeMap / OpenMapTiles / OpenStreetMap) sont chargés directement par le frontend ; voir le [README racine](../README.md#sources-des-données) pour le tableau complet des sources et des liens.
+
 ## Variables d'environnement
 
 Copier `.env.example` vers `.env` pour le développement local et adapter si besoin :
