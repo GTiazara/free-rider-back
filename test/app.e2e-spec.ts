@@ -8,15 +8,27 @@ import {
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { TtlCache } from '../src/common/cache/ttl-cache';
 import { SafeExceptionFilter } from '../src/common/filters/safe-exception.filter';
 import { createValidationPipe } from '../src/common/pipes/validation-pipe.factory';
-import { GEOCODING_PROVIDER, type GeocodingProvider } from '../src/geocoding/geocoding.types';
+import { GEOCODING_CACHE } from '../src/geocoding/geocoding.service';
+import {
+  GEOCODING_PROVIDER,
+  type GeocodingProvider,
+  type GeocodingSearchResponse,
+} from '../src/geocoding/geocoding.types';
+import { ROUTING_CACHE } from '../src/routing/routing.service';
 import {
   ROUTING_BAD_GATEWAY_MESSAGE,
   ROUTING_NO_ROUTE_MESSAGE,
   ROUTING_TIMEOUT_MESSAGE,
 } from '../src/routing/adapters/valhalla-routing.adapter';
-import { ROUTING_PROVIDER, type RouteOption, type RoutingProvider } from '../src/routing/routing.types';
+import {
+  ROUTING_PROVIDER,
+  type RouteOption,
+  type RoutingProvider,
+  type RoutingResponse,
+} from '../src/routing/routing.types';
 
 describe('API LogPoseMap (e2e)', () => {
   let app: INestApplication;
@@ -28,6 +40,14 @@ describe('API LogPoseMap (e2e)', () => {
     name: 'valhalla',
     route: jest.fn(),
   };
+  const routingCache = new TtlCache<string, RoutingResponse>({
+    ttlMs: 30_000,
+    maxEntries: 200,
+  });
+  const geocodingCache = new TtlCache<string, GeocodingSearchResponse>({
+    ttlMs: 60_000,
+    maxEntries: 500,
+  });
 
   const primaryRoute: RouteOption = {
     id: 'primary',
@@ -61,6 +81,10 @@ describe('API LogPoseMap (e2e)', () => {
       .useValue(mockProvider)
       .overrideProvider(ROUTING_PROVIDER)
       .useValue(mockRoutingProvider)
+      .overrideProvider(ROUTING_CACHE)
+      .useValue(routingCache)
+      .overrideProvider(GEOCODING_CACHE)
+      .useValue(geocodingCache)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -72,6 +96,8 @@ describe('API LogPoseMap (e2e)', () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    routingCache.clear();
+    geocodingCache.clear();
   });
 
   afterAll(async () => {
@@ -83,7 +109,7 @@ describe('API LogPoseMap (e2e)', () => {
     expect(res.body).toEqual({
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.3.1',
+      version: '0.3.2',
       geocodingProvider: 'photon',
       routingProvider: 'valhalla',
     });
@@ -351,6 +377,51 @@ describe('API LogPoseMap (e2e)', () => {
       .expect(504);
 
     expect(res.body).toEqual({ statusCode: 504, message: ROUTING_TIMEOUT_MESSAGE });
+  });
+
+  it('GET /routing/route sert deux requêtes identiques depuis le cache TTL (un seul appel fournisseur)', async () => {
+    mockRoutingProvider.route.mockResolvedValue([primaryRoute]);
+    const url =
+      '/routing/route?fromLat=45.7578&fromLon=4.832&toLat=45.7719&toLon=4.8902&profile=car&alternatives=2&avoidTolls=true';
+
+    const first = await request(app.getHttpServer()).get(url).expect(200);
+    const second = await request(app.getHttpServer()).get(url).expect(200);
+
+    expect(second.body).toEqual(first.body);
+    expect(first.body).toEqual({ routes: [primaryRoute] });
+    expect(mockRoutingProvider.route).toHaveBeenCalledTimes(1);
+
+    // Une variation de paramètre produit une nouvelle clé et rappelle le fournisseur.
+    await request(app.getHttpServer())
+      .get(`${url}&avoidFerries=true`)
+      .expect(200);
+    expect(mockRoutingProvider.route).toHaveBeenCalledTimes(2);
+  });
+
+  it('GET /geocoding/search sert deux recherches identiques depuis le cache TTL (un seul appel fournisseur)', async () => {
+    mockProvider.search.mockResolvedValue([
+      {
+        id: 'photon:N:1',
+        label: 'Lyon',
+        subtitle: 'Auvergne-Rhône-Alpes, France',
+        lat: 45.7578,
+        lon: 4.832,
+        type: 'city',
+      },
+    ]);
+    const url = '/geocoding/search?q=Lyon&limit=5&lat=45.76&lon=4.83&lang=fr';
+
+    const first = await request(app.getHttpServer()).get(url).expect(200);
+    const second = await request(app.getHttpServer()).get(url).expect(200);
+
+    expect(second.body).toEqual(first.body);
+    expect(first.body.results).toHaveLength(1);
+    expect(mockProvider.search).toHaveBeenCalledTimes(1);
+
+    await request(app.getHttpServer())
+      .get('/geocoding/search?q=Lyon&limit=8&lat=45.76&lon=4.83&lang=fr')
+      .expect(200);
+    expect(mockProvider.search).toHaveBeenCalledTimes(2);
   });
 
   it('renvoie 404 sans trace technique sur route inexistante', async () => {

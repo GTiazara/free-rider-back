@@ -9,6 +9,7 @@ import type {
   RouteLane,
   RouteOption,
   RouteProfile,
+  RouteSpeedLimitRange,
   RouteStep,
   RoutingPoint,
   RoutingProvider,
@@ -359,7 +360,7 @@ const SPEED_LIMIT_ATTRIBUTES = [
 const SPEED_LIMIT_TIMEOUT_MS = 2000;
 const MAX_SPEED_LIMIT_KMH = 300;
 
-interface SpeedLimitEdge {
+export interface SpeedLimitEdge {
   beginShapeIndex: number;
   endShapeIndex: number;
   speedLimitKmh: number | null;
@@ -410,6 +411,52 @@ function resolveSpeedLimitForRange(
   return bestLimit;
 }
 
+function mergeSpeedLimitRanges(
+  ranges: readonly RouteSpeedLimitRange[],
+): RouteSpeedLimitRange[] {
+  const sorted = [...ranges].sort(
+    (a, b) => a.startGeometryIndex - b.startGeometryIndex || a.endGeometryIndex - b.endGeometryIndex,
+  );
+  const merged: RouteSpeedLimitRange[] = [];
+  for (const range of sorted) {
+    const previous = merged[merged.length - 1];
+    if (
+      previous &&
+      previous.speedLimitKmh === range.speedLimitKmh &&
+      previous.endGeometryIndex === range.startGeometryIndex
+    ) {
+      previous.endGeometryIndex = range.endGeometryIndex;
+    } else {
+      merged.push({ ...range });
+    }
+  }
+  return merged;
+}
+
+export function buildSpeedLimitRanges(
+  edges: readonly SpeedLimitEdge[],
+  geometryOriginIndex: number,
+  geometryLength: number,
+): RouteSpeedLimitRange[] {
+  const maxIndex = Math.max(0, geometryLength - 1);
+  const ranges: RouteSpeedLimitRange[] = [];
+  for (const edge of edges) {
+    if (edge.speedLimitKmh === null) continue;
+    const startGeometryIndex = Math.min(maxIndex, Math.max(0, geometryOriginIndex + edge.beginShapeIndex));
+    const endGeometryIndex = Math.min(
+      maxIndex,
+      Math.max(startGeometryIndex, geometryOriginIndex + edge.endShapeIndex),
+    );
+    if (endGeometryIndex <= startGeometryIndex) continue;
+    ranges.push({
+      startGeometryIndex,
+      endGeometryIndex,
+      speedLimitKmh: edge.speedLimitKmh,
+    });
+  }
+  return mergeSpeedLimitRanges(ranges);
+}
+
 async function enrichRouteSpeedLimits(
   parsedRoutes: readonly ParsedRoute[],
   costing: ValhallaCosting,
@@ -419,9 +466,12 @@ async function enrichRouteSpeedLimits(
 ): Promise<void> {
   const traceUrl = `${baseUrl}/trace_attributes`;
   const tasks: Array<Promise<void>> = [];
+  const rangesByRoute = new Map<ParsedRoute, RouteSpeedLimitRange[]>();
 
   for (const parsed of parsedRoutes) {
     if (parsed.route.steps.length === 0) continue;
+    const collectedRanges: RouteSpeedLimitRange[] = [];
+    rangesByRoute.set(parsed, collectedRanges);
     parsed.legs.forEach((leg, legIndex) => {
       const stepIndexes: number[] = [];
       parsed.stepLegs.forEach((stepLegIndex, stepIndex) => {
@@ -458,6 +508,9 @@ async function enrichRouteSpeedLimits(
             }
             const edges = parseSpeedLimitEdges(payload);
             if (edges.length === 0) return;
+            collectedRanges.push(
+              ...buildSpeedLimitRanges(edges, leg.geometryOriginIndex, parsed.route.geometry.length),
+            );
             const maxLocalIndex = Math.max(0, leg.pointCount - 1);
             for (const stepIndex of stepIndexes) {
               const step = parsed.route.steps[stepIndex];
@@ -485,6 +538,10 @@ async function enrichRouteSpeedLimits(
 
   if (tasks.length > 0) {
     await Promise.allSettled(tasks);
+  }
+
+  for (const [parsed, collectedRanges] of rangesByRoute) {
+    parsed.route.speedLimits = mergeSpeedLimitRanges(collectedRanges);
   }
 }
 

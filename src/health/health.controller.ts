@@ -11,7 +11,7 @@ export class HealthController {
     return {
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.3.1',
+      version: '0.3.2',
       geocodingProvider: provider === 'nominatim' ? 'nominatim' : 'photon',
       routingProvider: 'valhalla',
     };

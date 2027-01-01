@@ -690,6 +690,64 @@ describe('ValhallaRoutingAdapter', () => {
       expect.arrayContaining(['edge.speed_limit']),
     );
     expect(routes[0].steps.map(step => step.speedLimitKmh)).toEqual([30, 50]);
+    expect(routes[0].speedLimits).toEqual([
+      { startGeometryIndex: 0, endGeometryIndex: 1, speedLimitKmh: 30 },
+      { startGeometryIndex: 1, endGeometryIndex: 2, speedLimitKmh: 50 },
+    ]);
+  });
+
+  it('expose des portions de limite par arête, fusionne les arêtes contiguës et ignore les trous', async () => {
+    const shape = encodePolyline([
+      { lat: 45.75, lon: 4.83 },
+      { lat: 45.76, lon: 4.84 },
+      { lat: 45.77, lon: 4.85 },
+      { lat: 45.78, lon: 4.86 },
+    ]);
+    const tripPayload = {
+      trip: {
+        summary: { length: 3, time: 260 },
+        legs: [
+          {
+            shape,
+            maneuvers: [
+              {
+                type: 1,
+                instruction: 'Continuez tout droit.',
+                length: 3,
+                time: 260,
+                begin_shape_index: 0,
+                end_shape_index: 3,
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const tracePayload = {
+      edges: [
+        { speed_limit: 30, begin_shape_index: 0, end_shape_index: 1 },
+        { speed_limit: 30, begin_shape_index: 1, end_shape_index: 2 },
+        { speed_limit: null, begin_shape_index: 2, end_shape_index: 3 },
+      ],
+    };
+    const fetchMock = jest.fn().mockImplementation((url: string) =>
+      Promise.resolve(
+        jsonResponse(url.endsWith('/trace_attributes') ? tracePayload : tripPayload),
+      ),
+    );
+    const adapter = new ValhallaRoutingAdapter(
+      'https://valhalla.example',
+      'LogPoseMap/Test',
+      8000,
+      fetchMock,
+    );
+
+    const routes = await adapter.route({ ...defaultQuery, profile: 'car', alternatives: 0 });
+
+    expect(routes[0].speedLimits).toEqual([
+      { startGeometryIndex: 0, endGeometryIndex: 2, speedLimitKmh: 30 },
+    ]);
+    expect(routes[0].steps[0].speedLimitKmh).toBe(30);
   });
 
   it('laisse speedLimitKmh null si trace_attributes échoue ou renvoie des limits invalides', async () => {

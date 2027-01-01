@@ -1,6 +1,6 @@
 {
   "name": "logposemap-back",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "private": true,
   "description": "API backend NestJS pour LogPoseMap (santé, géocodage normalisé et calcul d'itinéraires).",
   "scripts": {

@@ -2,12 +2,12 @@ import { ConfigService } from '@nestjs/config';
 import { HealthController } from './health.controller';
 
 describe('HealthController', () => {
-  it('retourne photon et valhalla par défaut avec la version 0.3.1', () => {
+  it('retourne photon et valhalla par défaut avec la version 0.3.2', () => {
     const controller = new HealthController(new ConfigService({}));
     expect(controller.getHealth()).toEqual({
       status: 'ok',
       service: 'logposemap-back',
-      version: '0.3.1',
+      version: '0.3.2',
       geocodingProvider: 'photon',
       routingProvider: 'valhalla',
     });

@@ -33,6 +33,13 @@ export interface RouteStep {
   speedLimitKmh: number | null;
 }
 
+/** Portion de géométrie homogène en limitation de vitesse (indices globaux). */
+export interface RouteSpeedLimitRange {
+  startGeometryIndex: number;
+  endGeometryIndex: number;
+  speedLimitKmh: number;
+}
+
 export interface RouteOption {
   id: string;
   profile: RouteProfile;
@@ -40,6 +47,7 @@ export interface RouteOption {
   durationSeconds: number;
   geometry: RoutingPoint[];
   steps: RouteStep[];
+  speedLimits?: RouteSpeedLimitRange[];
 }
 
 export interface RouteAvoidOptions {
